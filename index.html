@@ -68,10 +68,20 @@
   #gameTitle { font-weight: 700; text-align: center; flex: 1; font-size: 16px; }
   #timer { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 64px; text-align: right; font-weight: 600; }
 
-  #board { display: grid; background: var(--boardbg); padding: 8px; border-radius: 12px;
-    touch-action: none; user-select: none; -webkit-user-select: none; color: var(--fill);
-    box-shadow: 0 10px 30px rgba(0,0,0,.35); }
-  .clue { display: flex; font-size: max(10px, calc(var(--cell) * .42)); font-weight: 700; color: var(--fill);
+  #boardScroll { max-width: 100%; max-height: calc(100dvh - 210px); overflow: auto; border-radius: 12px;
+    background: var(--boardbg); box-shadow: 0 10px 30px rgba(0,0,0,.35); overscroll-behavior: contain; }
+  #board { display: grid; width: max-content; background: var(--boardbg); padding: 0 8px 8px 0;
+    touch-action: none; user-select: none; -webkit-user-select: none; color: var(--fill); }
+  #boardScroll.pan #board { touch-action: pan-x pan-y; }
+  #board > .corner { position: sticky; top: 0; left: 0; z-index: 3; background: var(--boardbg); }
+  .clue.col { position: sticky; top: 0; z-index: 2; background: var(--boardbg); padding-top: 8px; }
+  .clue.row { position: sticky; left: 0; z-index: 2; background: var(--boardbg); padding-left: 8px; }
+  .clue.hl { background: #ffe58a; color: var(--fill) !important; }
+  .zoom { display: flex; align-items: center; gap: 6px; }
+  .zoom .btn { min-width: 46px; font-size: 20px; padding: 6px 12px; }
+  #zoomLabel { min-width: 46px; text-align: center; color: var(--muted); font-weight: 700; font-variant-numeric: tabular-nums; }
+  #panHint { color: var(--muted); font-size: 14px; margin: -4px 0 0; text-align: center; }
+  .clue { display: flex; font-size: clamp(10px, calc(var(--cell) * .42), 17px); font-weight: 700; color: var(--fill);
     transition: color .2s; font-variant-numeric: tabular-nums; }
   .clue.col { flex-direction: column; justify-content: flex-end; align-items: center;
     padding-bottom: 4px; line-height: 1.2; }
@@ -129,11 +139,18 @@
     <div id="gameTitle"></div>
     <div id="timer">0:00</div>
   </div>
-  <div id="board"></div>
+  <div id="boardScroll"><div id="board"></div></div>
+  <p id="panHint" class="hidden">Zoomed in: tap ✋ Move, then drag to look around.</p>
   <div class="controls" id="controls">
     <div class="seg" id="modeSeg">
       <button data-mode="fill" class="on">■ Fill</button>
       <button data-mode="x">✕ Mark</button>
+      <button data-mode="move">✋ Move</button>
+    </div>
+    <div class="zoom">
+      <button class="btn" id="zoomOut" aria-label="Zoom out">−</button>
+      <span id="zoomLabel">100%</span>
+      <button class="btn" id="zoomIn" aria-label="Zoom in">+</button>
     </div>
     <button class="btn" id="undoBtn">↶ Undo</button>
     <button class="btn" id="resetBtn">Reset</button>
@@ -707,10 +724,14 @@ function renderBoard() {
     const clueH = maxColClue * font * 1.2 + 8;
     if (clueW + W * cell + 20 <= availW && clueH + H * cell + 20 <= Math.max(availH, 360)) break;
   }
+  cell = Math.round(cell * ZOOMS[zoomIdx]);
   board.style.setProperty("--cell", cell + "px");
+  $("#zoomLabel").textContent = Math.round(ZOOMS[zoomIdx] * 100) + "%";
+  $("#panHint").classList.toggle("hidden", zoomIdx === 0 || G.solved);
   board.style.gridTemplateColumns = `auto repeat(${W}, var(--cell))`;
 
-  board.appendChild(document.createElement("div")); // corner
+  const corner = document.createElement("div"); corner.className = "corner";
+  board.appendChild(corner);
   G.colEls = colClues.map(clue => {
     const d = document.createElement("div");
     d.className = "clue col";
@@ -784,12 +805,19 @@ function updateClues() {
 /* ---------- Input (tap + drag, locked to a row/column) ---------- */
 const boardEl = $("#board");
 
+function highlight(i) {
+  document.querySelectorAll(".clue.hl").forEach(x => x.classList.remove("hl"));
+  if (i == null || !G) return;
+  G.rowEls[Math.floor(i / G.p.W)].classList.add("hl");
+  G.colEls[i % G.p.W].classList.add("hl");
+}
 boardEl.addEventListener("pointerdown", e => {
-  if (!G || G.solved) return;
+  if (!G || G.solved || G.mode === "move") return;
   const el = e.target.closest(".cell");
   if (!el) return;
   e.preventDefault();
   const i = +el.dataset.i;
+  highlight(i);
   const start = G.cells[i];
   const target = G.mode === "fill" ? (start === 1 ? 0 : 1) : (start === 2 ? 0 : 2);
   G.undo.push(G.cells.slice());
@@ -808,6 +836,7 @@ boardEl.addEventListener("pointermove", e => {
   const W = G.p.W;
   const i = +el.dataset.i;
   let r = Math.floor(i / W), c = i % W;
+  highlight(i);
   if (!drag.axis) {
     if (r !== drag.r0) drag.axis = "col";
     else if (c !== drag.c0) drag.axis = "row";
@@ -824,6 +853,7 @@ boardEl.addEventListener("pointermove", e => {
 function endStroke() {
   if (!drag) return;
   drag = null;
+  highlight(null);
   const done = updateClues();
   save();
   if (done && !G.solved) win();
@@ -838,8 +868,20 @@ function applyCell(i) {
 }
 
 /* ---------- Controls ---------- */
+const ZOOMS = [1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+let zoomIdx = 0;
+try { zoomIdx = clamp(parseInt(localStorage.getItem("dadPicross_zoom") || "0", 10) || 0, 0, ZOOMS.length - 1); } catch (e) {}
+function setZoom(d) {
+  zoomIdx = clamp(zoomIdx + d, 0, ZOOMS.length - 1);
+  try { localStorage.setItem("dadPicross_zoom", String(zoomIdx)); } catch (e) {}
+  if (zoomIdx === 0 && G && G.mode === "move") setMode("fill");
+  if (G) renderBoard();
+}
+$("#zoomIn").addEventListener("click", () => setZoom(1));
+$("#zoomOut").addEventListener("click", () => setZoom(-1));
 function setMode(m) {
   if (G) G.mode = m;
+  $("#boardScroll").classList.toggle("pan", m === "move");
   document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
 }
 document.querySelectorAll("#modeSeg button").forEach(b =>
