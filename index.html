@@ -1,0 +1,1195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Dad's Picross">
+<meta name="theme-color" content="#0b1726">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-180.png">
+<link rel="manifest" href="manifest.json">
+<title>Dad's Picross</title>
+<meta name="claude:search" content="A mobile picross (nonogram) puzzle game with ten puzzles that unlock one after another. Players fill grid cells to match row and column number clues, then a colored pixel-art picture is revealed with a short message. Dark navy look with green accents, tap-and-drag filling, X marks, undo, timer and saved progress.">
+<style>:root{color-scheme:dark}</style>
+<style>
+  :root {
+    --bg: #0b1726;
+    --panel: #13243a;
+    --panel2: #1a3050;
+    --accent: #69be28;
+    --ink: #eaf1f8;
+    --muted: #8aa0b8;
+    --boardbg: #f4f6f8;
+    --fill: #1b2b40;
+    --line: #c3ccd6;
+    --thick: #1b2b40;
+    --x: #d0453a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  body { min-height: 100vh; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+  button { font: inherit; }
+  .hidden { display: none !important; }
+
+  /* ---------- Home ---------- */
+  #home { max-width: 560px; margin: 0 auto; padding: 28px 16px 40px; }
+  #home h1 { margin: 0; font-size: 30px; letter-spacing: -0.02em; }
+  #home .sub { color: var(--muted); margin: 6px 0 0; }
+  #progress { margin: 18px 0 16px; color: var(--accent); font-weight: 700; }
+  #dayGrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; }
+  .tile { aspect-ratio: 1; border: none; border-radius: 16px; background: var(--panel);
+    color: var(--ink); display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 6px; cursor: pointer; padding: 8px; position: relative;
+    transition: transform .12s ease, background .2s; }
+  .tile:active { transform: scale(0.96); }
+  .tile .dayNum { font-size: 12px; color: var(--muted); font-weight: 700;
+    letter-spacing: .06em; text-transform: uppercase; }
+  .tile .q { font-size: 36px; font-weight: 800; color: var(--accent); line-height: 1; }
+  .tile .small { font-size: 12px; color: var(--muted); text-align: center; }
+  .tile .ttl { font-size: 12px; text-align: center; line-height: 1.2; }
+  .tile canvas { image-rendering: pixelated; border-radius: 4px; }
+  .tile.locked { opacity: .45; cursor: default; }
+  .tile.locked:active { transform: none; }
+  .tile.solved { background: var(--panel2); }
+  .tile .badge { position: absolute; top: 8px; right: 10px; font-size: 13px; color: var(--accent); }
+
+  /* ---------- Game ---------- */
+  #game { max-width: 640px; margin: 0 auto; padding: 12px 10px 28px;
+    display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .topbar { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .btn { background: var(--panel); color: var(--ink); border: none; border-radius: 10px;
+    padding: 10px 14px; cursor: pointer; font-weight: 600; }
+  .btn:active { background: var(--panel2); }
+  .btn.primary { background: var(--accent); color: #0b1726; }
+  #gameTitle { font-weight: 700; text-align: center; flex: 1; font-size: 16px; }
+  #timer { font-variant-numeric: tabular-nums; color: var(--muted); min-width: 64px; text-align: right; font-weight: 600; }
+
+  #board { display: grid; background: var(--boardbg); padding: 8px; border-radius: 12px;
+    touch-action: none; user-select: none; -webkit-user-select: none; color: var(--fill);
+    box-shadow: 0 10px 30px rgba(0,0,0,.35); }
+  .clue { display: flex; font-size: max(10px, calc(var(--cell) * .42)); font-weight: 700; color: var(--fill);
+    transition: color .2s; font-variant-numeric: tabular-nums; }
+  .clue.col { flex-direction: column; justify-content: flex-end; align-items: center;
+    padding-bottom: 4px; line-height: 1.2; }
+  .clue.row { justify-content: flex-end; align-items: center; gap: max(4px, calc(var(--cell) * .24));
+    padding-right: 7px; height: var(--cell); }
+  .clue.done { color: #b9c3ce; }
+  .cell { width: var(--cell); height: var(--cell); background: #fff; position: relative;
+    border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+  .cell.bl { border-left: 2px solid var(--thick); }
+  .cell.bt { border-top: 2px solid var(--thick); }
+  .cell.br5, .cell.brEnd { border-right: 2px solid var(--thick); }
+  .cell.bb5, .cell.bbEnd { border-bottom: 2px solid var(--thick); }
+  .cell.f { background: var(--fill); }
+  .cell.x::after { content: "✕"; position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: var(--x); font-size: calc(var(--cell) * .6); font-weight: 700; }
+  #board.solved .cell { border-color: transparent !important; transition: background .5s; }
+  #board.solved .clue { color: #b9c3ce; }
+
+  .controls { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .seg { display: flex; background: var(--panel); border-radius: 12px; padding: 4px; }
+  .seg button { background: transparent; color: var(--muted); border: none; border-radius: 9px;
+    padding: 10px 16px; font-weight: 700; cursor: pointer; }
+  .seg button.on { background: var(--ink); color: var(--bg); }
+  #solvedBar { text-align: center; max-width: 420px; }
+  #solvedBar p { color: var(--ink); margin: 0 0 12px; line-height: 1.4; }
+
+  /* ---------- Win modal ---------- */
+  .modal { position: fixed; inset: 0; background: rgba(5, 12, 22, .78); display: flex;
+    align-items: center; justify-content: center; padding: 20px; z-index: 10;
+    animation: fade .25s ease; }
+  .card { background: #fff; color: var(--fill); border-radius: 20px; padding: 24px 22px;
+    max-width: 360px; width: 100%; text-align: center; animation: pop .35s cubic-bezier(.2,1.4,.4,1); }
+  .card .boom { font-size: 34px; }
+  .card h2 { margin: 6px 0 14px; font-size: 22px; }
+  .card canvas { image-rendering: pixelated; border-radius: 6px; max-width: 100%; }
+  .card #winCaption { font-size: 16px; line-height: 1.45; margin: 14px 0 6px; }
+  .card #winTime { color: #6b7c8f; font-size: 14px; margin: 0 0 18px; }
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes pop { from { transform: scale(.85); opacity: 0; } }
+</style>
+</head>
+<body>
+
+<section id="home">
+  <h1>Dad's Picross</h1>
+  <p class="sub">Ten puzzles made just for you. Solve one to unlock the next.</p>
+  <div id="progress"></div>
+  <div id="dayGrid"></div>
+  <button class="btn" id="makerLink" style="margin-top:22px;width:100%">✎ Puzzle maker</button>
+</section>
+
+<section id="game" class="hidden">
+  <div class="topbar">
+    <button class="btn" id="backBtn">‹ All</button>
+    <div id="gameTitle"></div>
+    <div id="timer">0:00</div>
+  </div>
+  <div id="board"></div>
+  <div class="controls" id="controls">
+    <div class="seg" id="modeSeg">
+      <button data-mode="fill" class="on">■ Fill</button>
+      <button data-mode="x">✕ Mark</button>
+    </div>
+    <button class="btn" id="undoBtn">↶ Undo</button>
+    <button class="btn" id="resetBtn">Reset</button>
+  </div>
+  <div id="solvedBar" class="hidden">
+    <p id="solvedCaption"></p>
+    <button class="btn" id="replayBtn">Play again</button>
+  </div>
+</section>
+
+
+<section id="maker" class="hidden">
+  <style>
+    #maker { max-width: 760px; margin: 0 auto; padding: 16px 12px 40px; }
+    #maker h2 { margin: 6px 0 4px; font-size: 24px; }
+    #maker .hint { color: var(--muted); margin: 0 0 14px; font-size: 14px; line-height: 1.45; }
+    .mrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 10px 0; }
+    .mrow label { font-size: 14px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+    .mrow select, .mrow input[type=text] { font: inherit; font-size: 16px; background: var(--panel); color: var(--ink);
+      border: 1px solid #2a4060; border-radius: 8px; padding: 8px 10px; }
+    .mrow input[type=text] { flex: 1; min-width: 160px; }
+    #swatches { display: flex; flex-wrap: wrap; gap: 6px; }
+    .sw { width: 34px; height: 34px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; }
+    .sw.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+    #customColor { width: 40px; height: 36px; border: none; background: none; padding: 0; cursor: pointer; }
+    #mkWrap { position: relative; display: inline-block; background: #fff; border-radius: 8px; overflow: hidden;
+      touch-action: none; user-select: none; -webkit-user-select: none; }
+    #mkBg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+    #mkGrid { position: relative; display: grid; }
+    .mc { width: var(--mc); height: var(--mc); border-right: 1px solid rgba(27,43,64,.18);
+      border-bottom: 1px solid rgba(27,43,64,.18); }
+    .mc.c5 { border-right-color: rgba(27,43,64,.55); }
+    .mc.r5 { border-bottom-color: rgba(27,43,64,.55); }
+    .mc.amb { outline: 2px solid #ff3b30; outline-offset: -2px; }
+    #mkStatus { font-weight: 700; margin: 12px 0 4px; }
+    #mkStatus.ok { color: var(--accent); } #mkStatus.bad { color: #ff6b5e; }
+    #mkCode { width: 100%; min-height: 180px; font: 13px/1.4 ui-monospace, Menlo, Consolas, monospace;
+      background: #071120; color: #cfe3f7; border: 1px solid #2a4060; border-radius: 10px; padding: 10px; }
+    .tool.on { background: var(--ink); color: var(--bg); }
+  </style>
+  <div class="topbar"><button class="btn" id="mkBack">‹ Puzzles</button></div>
+  <h2>Puzzle maker</h2>
+  <p class="hint">Pick a size and a color, then tap or drag to paint. Tap a painted square with the same color to erase it.
+    You can load a photo underneath and trace it. A red outline means the solver can't figure out that square
+    without guessing, so change a few squares near it until it says solvable.</p>
+
+  <div class="mrow">
+    <label>Width <select id="mkW"></select></label>
+    <label>Height <select id="mkH"></select></label>
+    <label>Edit existing <select id="mkLoad"><option value="">New blank</option></select></label>
+  </div>
+  <div class="mrow"><div id="swatches"></div><input type="color" id="customColor" value="#69be28" title="Custom color"></div>
+  <div class="mrow">
+    <button class="btn tool on" data-tool="paint">✎ Paint</button>
+    <button class="btn tool" data-tool="erase">⌫ Erase</button>
+    <button class="btn tool" data-tool="pick">◉ Pick color</button>
+    <button class="btn" id="mkUndo">↶ Undo</button>
+    <button class="btn" id="mkClear">Clear</button>
+  </div>
+  <div class="mrow">
+    <label class="btn" style="color:var(--ink)">📷 Trace a photo<input type="file" id="mkPhoto" accept="image/*" hidden></label>
+    <label>Photo <input type="range" id="mkOpacity" min="0" max="100" value="45"></label>
+    <button class="btn" id="mkNoPhoto">Remove photo</button>
+  </div>
+
+  <div id="mkWrap"><img id="mkBg" alt="" class="hidden"><div id="mkGrid"></div></div>
+  <div id="mkStatus"></div>
+
+  <div class="mrow">
+    <input type="text" id="mkTitle" placeholder="Title (shown after he solves it)">
+  </div>
+  <div class="mrow">
+    <input type="text" id="mkCaption" placeholder="Caption / message">
+  </div>
+  <div class="mrow">
+    <button class="btn primary" id="mkTest">▶ Test play</button>
+    <button class="btn" id="mkCopy">Copy code</button>
+  </div>
+  <textarea id="mkCode" readonly></textarea>
+  <p class="hint">Paste the copied code into the PUZZLES list in index.html, in the spot where you want it to appear.</p>
+</section>
+
+<div id="winModal" class="modal hidden">
+  <div class="card">
+    <div class="boom">🎉</div>
+    <h2 id="winTitle"></h2>
+    <canvas id="winCanvas"></canvas>
+    <p id="winCaption"></p>
+    <p id="winTime"></p>
+    <div style="display:flex;gap:10px;justify-content:center">
+      <button class="btn" id="winClose" style="background:#e6ebf1;color:#1b2b40">All puzzles</button>
+      <button class="btn primary" id="winNext">Next puzzle ›</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   CONFIG
+   ===================================================================== */
+const CONFIG = {
+  DEV_UNLOCK_ALL: false,          // ⚠️ set to false before giving it to Dad (true = everything open for testing)
+  STORAGE_KEY: "dadPicross_v1",  // change this to wipe everyone's saved progress
+  DEFAULT_FILL: "#1b2b40",       // color for "1" cells / cells with no palette entry
+};
+
+/* =====================================================================
+   PUZZLES
+   How to add one:
+     - grid: one string per row. "." or "0" = empty, anything else = filled.
+     - palette (optional): maps a character to a color for the final reveal.
+       e.g. palette: { g: "#2e8b3d", y: "#f5c518" } then use g / y in the grid.
+       "1" (or any char without a palette entry) uses DEFAULT_FILL.
+     - Rows can be any width, but keep all rows the same length.
+     - Clues are generated automatically from the grid.
+     - Order = difficulty. Puzzle 1 starts open; solving one unlocks the next.
+     - Edit any caption to say whatever you want.
+   ===================================================================== */
+const PUZZLES = [
+  {
+    id: "volleyball",
+    title: "Volleyball",
+    caption: "Bump, set, spike!",
+    palette: { a: "#f2c230", b: "#1f5fbf", c: "#d9e2ec" },
+    grid: [
+      "...............",
+      "...aa.bb.ccc...",
+      "..aa.bbb.ccca..",
+      ".aa..bbb.cccaa.",
+      ".a..bbbb.ccc.a.",
+      "..bbbbb..ccc.a.",
+      ".bbbbbb.ccccaa.",
+      ".bbbb..cccc.aa.",
+      "......ccccc.aa.",
+      ".ccccccccc.aaa.",
+      ".cccccccc..aaa.",
+      ".cccccc..aaaaa.",
+      "..aa..aaaaaaa..",
+      "...aaaaaaaaa...",
+      "...............",
+    ],
+  },
+  {
+    id: "cyrus",
+    title: "Cyrus!!",
+    caption: "Mert says hi!!",
+    palette: { a: "#1a1a1a", b: "#f5c518", c: "#e88aa0" },
+    grid: [
+      ".a....a...",
+      ".aa..aa...",
+      ".aaaaaa...",
+      ".abaaba...",
+      ".aaacaa...",
+      "..aaaa..a.",
+      ".aaaaaa.a.",
+      "aaaaaaaaa.",
+      "aaaaaaaa..",
+      ".aa..aa...",
+    ],
+  },
+  {
+    id: "bu",
+    title: "BU",
+    caption: "Go Terriers!!!",
+    palette: { a: "#cc0000" },
+    grid: [
+      "aaaaa..aa..aa",
+      "aa..aa.aa..aa",
+      "aa..aa.aa..aa",
+      "aaaaa..aa..aa",
+      "aa..aa.aa..aa",
+      "aa..aa.aa..aa",
+      "aaaaa...aaaa.",
+    ],
+  },
+  {
+    id: "bank-of-america",
+    title: "Bank of America!",
+    caption: "WORK BADDIE!!",
+    palette: { a: "#d62828", b: "#002244", c: "#dfe6ee" },
+    grid: [
+      ".....aa........",
+      "...aa.aa.......",
+      "....aa.aaa.....",
+      "..bb.aa.a.aa...",
+      ".bb.bba..aa....",
+      "bb.bb..aaac.aa.",
+      "..bb.aaa...aa..",
+      "..b.aa...aaa...",
+      "...aa..aaa.....",
+      "......aaa......",
+      "......aa.......",
+      "...............",
+      "...............",
+    ],
+  },
+  {
+    id: "seahawks",
+    title: "Seahawks",
+    caption: "Go Hawks!!!!",
+    palette: { a: "#002244", b: "#dfe6ee", c: "#69be28", d: "#8e9299" },
+    grid: [
+      "....aaa.aaa.aaa.....",
+      "....a...a...a.a.....",
+      "....aaa.aa..aaa.aaa.",
+      "......a.a...a.a.....",
+      "....aaa.aaa.a.a.....",
+      "...a................",
+      "..aaaaaaaaaaaa......",
+      "..aaaaaaabbbaaa.....",
+      ".aaaaaaaaabcbbbaaa..",
+      ".aaaaaaaaabccba...a.",
+      "........aabbba....a.",
+      ".dddddd.aaaaaaaaa.a.",
+      ".dddddd.aaaaaaa..a..",
+      "................a...",
+      "....................",
+      ".a.a.aaa.aa.aa.a.a.a",
+      ".a.a.a.a.a...a.a.a.a",
+      ".aaa.aaa.a...a.aa..a",
+      ".a.a.a.a.a.a.a.a.a..",
+      ".a.a.a.a..a.a..a.a.a",
+    ],
+  },
+  {
+    id: "ucsb",
+    title: "UCSB",
+    caption: "Go Gauchos!! (BU best tho)",
+    palette: { a: "#febc11", b: "#2e8b3d", c: "#8b5a2b", d: "#4aa3df", e: "#003660" },
+    grid: [
+      ".aaa...........",
+      "aaaaa.bb..bb...",
+      "aaaaabbbbbbbb..",
+      ".aaabb.bbb..bb.",
+      ".....b..c...b..",
+      "........c......",
+      ".......c.......",
+      ".......c.......",
+      "dddddddcddddddd",
+      "...............",
+      "e.e.eee.eee.ee.",
+      "e.e.e...e...e.e",
+      "e.e.e...eee.ee.",
+      "e.e.e.....e.e.e",
+      "eee.eee.eee.ee.",
+    ],
+  },
+  {
+    id: "luna-and-loki",
+    title: "Luna and Loki",
+    caption: "GOOD BABIES!!!!",
+    palette: { a: "#e8c27a", b: "#1d1d1d", c: "#c99a52", d: "#3a2a20", e: "#f08aa0", f: "#d62828", g: "#1f6fd1" },
+    grid: [
+      "..aaaaa......bbbbb..",
+      ".aaaaaaa....bbbbbbb.",
+      "ccaaaaacc..bbbbbbbbb",
+      "ccadadacc..bbb.b.bbb",
+      "ccaaaaacc..bbbbbbbbb",
+      "ccaadaacc..bbbbbbbbb",
+      "c.aaaaa.c..b.bbbbb.b",
+      "..aaeaa......bbebb..",
+      "...aaa........bbb...",
+      "..fffff......ggggg..",
+      ".aaaaaaa....bbbbbbb.",
+      ".aaaaaaa....bbbbbbb.",
+      "aaaaaaaaa..bbbbbbbbb",
+      "aaaaaaaaa..bbbbbbbbb",
+      "aaaaaaaaa..bbbbbbbbb",
+      "aa.aaa.aa..bb.bbb.bb",
+      "aa.aaa.aa..bb.bbb.bb",
+      "aa.aaa.aa..bb.bbb.bb",
+      "aaa...aaa..bbb...bbb",
+    ],
+  },
+  {
+    id: "the-family-in-patagonia",
+    title: "The Family in Patagonia",
+    caption: "arent we so cute!!!",
+    palette: { a: "#5d6066", b: "#8e9299", c: "#dfe7ef", d: "#e8c27a", e: "#222222", f: "#4a73d6", g: "#e9b48a", h: "#c9d3de", i: "#7a1f2b", j: "#6b7563", k: "#1d2a4a", l: "#d8d84a", m: "#8b1a2b", n: "#c8b48a", o: "#d6dde5" },
+    grid: [
+      ".........a..........",
+      "........ba......a...",
+      "........ba.....ba...",
+      "...a....baa....baa..",
+      "..ba...bbaa...bbaa..",
+      "..ba...bbaa...bbaa..",
+      "..baa..bbaa...bbaa.a",
+      ".bbaa..bbaaa.bbbaa.a",
+      ".bbaa.bbbaaa.bbbaaaa",
+      ".bbbabbbbaaa.bbbaaaa",
+      "bbbbaabbbaaabbbbaaaa",
+      "bbbbaaabbaaaabbbaaaa",
+      "cccccccccccccccccccc",
+      "....................",
+      ".dd.ee.ee.ff.ee.ee..",
+      ".gg.gg.gg.gg.gg.gg..",
+      ".hh.ii.jj.ee.kk.hh..",
+      ".hh.ii.ll.ee.kk.hh..",
+      ".hh.ii.jj.ee.kk.hh..",
+      ".hh.ii.jj.ee.kk.hh..",
+      ".mm.nn.nn.ee.ee.oo..",
+      ".mm.nn.nn.ee.ee.oo..",
+    ],
+  },
+  {
+    id: "john-summitttt",
+    title: "JOHN SUMMITTTT",
+    caption: "wait, he's an accountant???",
+    palette: { a: "#1a1a1a", b: "#8b5a2b", c: "#e8c27a", d: "#d62828", e: "#dfe6ee", f: "#1f6fd1", g: "#2e8b3d", h: "#4aa3df", i: "#ff2bd6", j: "#f5c518", k: "#f28c28" },
+    grid: [
+      "aaaaaaaaaaaaaaaaaaaa",
+      "a........bbb.......a",
+      "a.......accca......a",
+      "a........cdc.......a",
+      "a.........c........a",
+      "a....cc..aca...c...a",
+      "a.....cccaaaccc....a",
+      "a........aaa.......a",
+      "a........aaa.......a",
+      "aaaaaaaaaaaaaaaaaaaa",
+      "....................",
+      ".........b..........",
+      ".........c..........",
+      ".....eeeeeeaaee.....",
+      "ffg.gg...a....ed.hii",
+      "jj...gg.hg...he.d.ii",
+      "d.gd.i....hg.....gg.",
+      "jhf..j.hdi.kd.dhh.gi",
+      ".h..gdj.d.khd..hh...",
+      "j.d.g....h...g.kkkkk",
+    ],
+  },
+  {
+    id: "iloveyou",
+    title: "I Love You Dad",
+    caption: "I love you, Dad. Merry Christmas!",
+    palette: { n: "#002244", r: "#e63946" },
+    grid: [
+      "...............",
+      ".nnn.r.r..n.n..",
+      "..n.rrrrr.n.n..",
+      "..n.rrrrr.n.n..",
+      "..n..rrr..n.n..",
+      ".nnn..r...nnn..",
+      "...............",
+      "..nn...n..nn...",
+      "..n.n.n.n.n.n..",
+      "..n.n.nnn.n.n..",
+      "..n.n.n.n.n.n..",
+      "..nn..n.n.nn...",
+      "...............",
+    ],
+  },
+];
+
+/* =====================================================================
+   Storage (localStorage with a safe in-memory fallback)
+   ===================================================================== */
+const store = (() => {
+  let mem = {};
+  let ok = true;
+  try {
+    const raw = localStorage.getItem(CONFIG.STORAGE_KEY);
+    mem = raw ? JSON.parse(raw) : {};
+  } catch (e) { ok = false; mem = {}; }
+  return {
+    get(id) { return mem[id]; },
+    set(id, v) {
+      mem[id] = v;
+      if (!ok) return;
+      try { localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(mem)); } catch (e) {}
+    },
+  };
+})();
+
+/* =====================================================================
+   Puzzle prep: solution + colors + clues
+   ===================================================================== */
+function runs(line) {
+  const out = [];
+  let n = 0;
+  for (const v of line) {
+    if (v) n++;
+    else if (n) { out.push(n); n = 0; }
+  }
+  if (n) out.push(n);
+  return out.length ? out : [0];
+}
+const sameRuns = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+function prep(p) {
+  const H = p.grid.length;
+  const W = Math.max(...p.grid.map(r => r.length));
+  const sol = [], colors = [];
+  for (let r = 0; r < H; r++) {
+    for (let c = 0; c < W; c++) {
+      const ch = p.grid[r][c] || ".";
+      const filled = ch !== "." && ch !== "0" && ch !== " ";
+      sol.push(filled);
+      colors.push(filled ? ((p.palette && p.palette[ch]) || CONFIG.DEFAULT_FILL) : null);
+    }
+  }
+  const rowClues = [], colClues = [];
+  for (let r = 0; r < H; r++) rowClues.push(runs(sol.slice(r * W, r * W + W)));
+  for (let c = 0; c < W; c++) {
+    const col = [];
+    for (let r = 0; r < H; r++) col.push(sol[r * W + c]);
+    colClues.push(runs(col));
+  }
+  return { ...p, W, H, sol, colors, rowClues, colClues };
+}
+const PUZ = PUZZLES.map(prep);
+
+/* =====================================================================
+   Helpers
+   ===================================================================== */
+const $ = s => document.querySelector(s);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+function fmtTime(s) {
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  const mm = h ? String(m).padStart(2, "0") : String(m);
+  return (h ? h + ":" : "") + mm + ":" + String(sec).padStart(2, "0");
+}
+function isUnlocked(p) {
+  const i = PUZ.indexOf(p);
+  if (CONFIG.DEV_UNLOCK_ALL || i === 0) return true;
+  const prev = store.get(PUZ[i - 1].id);
+  return !!(prev && prev.solved);
+}
+function drawPicture(canvas, p, maxPx, bg) {
+  const px = Math.max(1, Math.floor(maxPx / Math.max(p.W, p.H)));
+  canvas.width = p.W * px;
+  canvas.height = p.H * px;
+  const ctx = canvas.getContext("2d");
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (bg) { ctx.fillStyle = bg; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  p.colors.forEach((col, i) => {
+    if (!col) return;
+    ctx.fillStyle = col;
+    ctx.fillRect((i % p.W) * px, Math.floor(i / p.W) * px, px, px);
+  });
+  return px;
+}
+function animateReveal(canvas, p, maxPx) {
+  const px = Math.max(1, Math.floor(maxPx / Math.max(p.W, p.H)));
+  canvas.width = p.W * px;
+  canvas.height = p.H * px;
+  const ctx = canvas.getContext("2d");
+  const total = p.W + p.H, dur = 900, t0 = performance.now();
+  function frame(now) {
+    const t = clamp((now - t0) / dur, 0, 1);
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    p.colors.forEach((col, i) => {
+      const r = Math.floor(i / p.W), c = i % p.W;
+      if (!col || r + c > t * total) return;
+      ctx.fillStyle = col;
+      ctx.fillRect(c * px, r * px, px, px);
+    });
+    if (t < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* =====================================================================
+   Home screen
+   ===================================================================== */
+function renderHome() {
+  const grid = $("#dayGrid");
+  grid.innerHTML = "";
+  let solvedCount = 0;
+  PUZ.forEach((p, idx) => {
+    const s = store.get(p.id) || {};
+    const unlocked = isUnlocked(p);
+    if (s.solved) solvedCount++;
+
+    const tile = document.createElement("button");
+    tile.className = "tile";
+    tile.innerHTML = `<div class="dayNum">#${idx + 1}</div>`;
+
+    if (!unlocked) {
+      tile.classList.add("locked");
+      tile.disabled = true;
+      tile.innerHTML += `<div class="q">🔒</div><div class="small">Solve #${idx} first</div>`;
+    } else if (s.solved) {
+      tile.classList.add("solved");
+      const cv = document.createElement("canvas");
+      drawPicture(cv, p, 56);
+      tile.appendChild(cv);
+      const t = document.createElement("div");
+      t.className = "ttl";
+      t.textContent = p.title;
+      tile.appendChild(t);
+      tile.insertAdjacentHTML("beforeend", `<div class="badge">✓</div>`);
+    } else {
+      const started = s.cells && s.cells.some(v => v !== 0);
+      tile.innerHTML += `<div class="q">?</div><div class="small">${started ? "In progress" : p.W + "×" + p.H}</div>`;
+    }
+    if (unlocked) tile.addEventListener("click", () => openPuzzle(p.id));
+    grid.appendChild(tile);
+  });
+  $("#progress").textContent = `${solvedCount} / ${PUZ.length} solved`;
+  $("#makerLink").classList.toggle("hidden", !CONFIG.DEV_UNLOCK_ALL);
+}
+
+function showHome() {
+  if (location.hash === "#maker") { try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {} }
+  $("#game").classList.add("hidden");
+  $("#maker").classList.add("hidden");
+  $("#home").classList.remove("hidden");
+  renderHome();
+}
+
+/* =====================================================================
+   Game
+   ===================================================================== */
+let G = null;      // current game state
+let drag = null;   // current pointer stroke
+
+const isTest = () => G && G.p.id === "__test";
+function openPuzzle(id, obj) {
+  const p = obj || PUZ.find(x => x.id === id);
+  const saved = p.id === "__test" ? {} : (store.get(p.id) || {});
+  const n = p.W * p.H;
+  G = {
+    p,
+    cells: (saved.cells && saved.cells.length === n) ? saved.cells.slice() : new Array(n).fill(0), // 0 empty, 1 filled, 2 X
+    elapsed: saved.elapsed || 0,
+    solved: !!saved.solved,
+    best: saved.best ?? null,
+    undo: [],
+    mode: "fill",
+    timerId: null,
+    els: [], rowEls: [], colEls: [],
+  };
+  if (G.solved) G.cells = p.sol.map(v => (v ? 1 : 0));
+
+  $("#home").classList.add("hidden");
+  $("#maker").classList.add("hidden");
+  $("#game").classList.remove("hidden");
+  $("#gameTitle").textContent = p.id === "__test" ? "Test play" : G.solved ? p.title : `Puzzle ${PUZ.indexOf(p) + 1}`;
+  setMode("fill");
+  renderBoard();
+  updateTimer();
+  syncSolvedUI();
+  if (!G.solved) startTimer();
+  window.scrollTo(0, 0);
+}
+
+function save() {
+  if (!G || isTest()) return;
+  store.set(G.p.id, { cells: G.cells, elapsed: G.elapsed, solved: G.solved, best: G.best });
+}
+
+function renderBoard() {
+  const { p } = G;
+  const { W, H, rowClues, colClues } = p;
+  const board = $("#board");
+  board.innerHTML = "";
+  board.classList.toggle("solved", G.solved);
+
+  // Size cells to fit the screen
+  const maxRowClue = Math.max(...rowClues.map(c => c.length));
+  const maxColClue = Math.max(...colClues.map(c => c.length));
+  const availW = Math.min(window.innerWidth, 620) - 40;
+  const availH = window.innerHeight - 230;
+  let cell = 46;
+  for (; cell > 12; cell--) {
+    const font = Math.max(10, cell * 0.42);
+    const clueW = maxRowClue * font * 1.15 + 12;
+    const clueH = maxColClue * font * 1.2 + 8;
+    if (clueW + W * cell + 20 <= availW && clueH + H * cell + 20 <= Math.max(availH, 360)) break;
+  }
+  board.style.setProperty("--cell", cell + "px");
+  board.style.gridTemplateColumns = `auto repeat(${W}, var(--cell))`;
+
+  board.appendChild(document.createElement("div")); // corner
+  G.colEls = colClues.map(clue => {
+    const d = document.createElement("div");
+    d.className = "clue col";
+    d.innerHTML = clue.map(n => `<span>${n}</span>`).join("");
+    board.appendChild(d);
+    return d;
+  });
+  G.rowEls = [];
+  G.els = [];
+  for (let r = 0; r < H; r++) {
+    const rc = document.createElement("div");
+    rc.className = "clue row";
+    rc.innerHTML = rowClues[r].map(n => `<span>${n}</span>`).join("");
+    board.appendChild(rc);
+    G.rowEls.push(rc);
+    for (let c = 0; c < W; c++) {
+      const i = r * W + c;
+      const d = document.createElement("div");
+      let cls = "cell";
+      if (c === 0) cls += " bl";
+      if (r === 0) cls += " bt";
+      if (c === W - 1) cls += " brEnd"; else if (c % 5 === 4) cls += " br5";
+      if (r === H - 1) cls += " bbEnd"; else if (r % 5 === 4) cls += " bb5";
+      d.className = cls;
+      d.dataset.base = cls;
+      d.dataset.i = i;
+      board.appendChild(d);
+      G.els.push(d);
+    }
+  }
+  G.els.forEach((_, i) => paintCell(i));
+  updateClues();
+}
+
+function paintCell(i) {
+  const el = G.els[i];
+  const v = G.cells[i];
+  if (G.solved) {
+    el.className = el.dataset.base;
+    el.style.background = G.p.colors[i] || "#fff";
+    return;
+  }
+  el.style.background = "";
+  el.className = el.dataset.base + (v === 1 ? " f" : v === 2 ? " x" : "");
+}
+
+function lineFilled(idx, isRow) {
+  const { W, H } = G.p;
+  const out = [];
+  if (isRow) for (let c = 0; c < W; c++) out.push(G.cells[idx * W + c] === 1);
+  else for (let r = 0; r < H; r++) out.push(G.cells[r * W + idx] === 1);
+  return out;
+}
+
+function updateClues() {
+  const { W, H, rowClues, colClues } = G.p;
+  let all = true;
+  for (let r = 0; r < H; r++) {
+    const ok = sameRuns(runs(lineFilled(r, true)), rowClues[r]);
+    G.rowEls[r].classList.toggle("done", ok);
+    if (!ok) all = false;
+  }
+  for (let c = 0; c < W; c++) {
+    const ok = sameRuns(runs(lineFilled(c, false)), colClues[c]);
+    G.colEls[c].classList.toggle("done", ok);
+    if (!ok) all = false;
+  }
+  return all;
+}
+
+/* ---------- Input (tap + drag, locked to a row/column) ---------- */
+const boardEl = $("#board");
+
+boardEl.addEventListener("pointerdown", e => {
+  if (!G || G.solved) return;
+  const el = e.target.closest(".cell");
+  if (!el) return;
+  e.preventDefault();
+  const i = +el.dataset.i;
+  const start = G.cells[i];
+  const target = G.mode === "fill" ? (start === 1 ? 0 : 1) : (start === 2 ? 0 : 2);
+  G.undo.push(G.cells.slice());
+  if (G.undo.length > 150) G.undo.shift();
+  drag = { start, target, r0: Math.floor(i / G.p.W), c0: i % G.p.W, axis: null };
+  applyCell(i);
+  updateClues();
+  try { boardEl.setPointerCapture(e.pointerId); } catch (err) {}
+});
+
+boardEl.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const hit = document.elementFromPoint(e.clientX, e.clientY);
+  const el = hit && hit.closest ? hit.closest(".cell") : null;
+  if (!el) return;
+  const W = G.p.W;
+  const i = +el.dataset.i;
+  let r = Math.floor(i / W), c = i % W;
+  if (!drag.axis) {
+    if (r !== drag.r0) drag.axis = "col";
+    else if (c !== drag.c0) drag.axis = "row";
+    else return;
+  }
+  if (drag.axis === "row") {
+    for (let cc = Math.min(c, drag.c0); cc <= Math.max(c, drag.c0); cc++) applyCell(drag.r0 * W + cc);
+  } else {
+    for (let rr = Math.min(r, drag.r0); rr <= Math.max(r, drag.r0); rr++) applyCell(rr * W + drag.c0);
+  }
+  updateClues();
+});
+
+function endStroke() {
+  if (!drag) return;
+  drag = null;
+  const done = updateClues();
+  save();
+  if (done && !G.solved) win();
+}
+window.addEventListener("pointerup", endStroke);
+window.addEventListener("pointercancel", endStroke);
+
+function applyCell(i) {
+  if (G.cells[i] !== drag.start) return;   // only change cells that matched the starting state
+  G.cells[i] = drag.target;
+  paintCell(i);
+}
+
+/* ---------- Controls ---------- */
+function setMode(m) {
+  if (G) G.mode = m;
+  document.querySelectorAll("#modeSeg button").forEach(b => b.classList.toggle("on", b.dataset.mode === m));
+}
+document.querySelectorAll("#modeSeg button").forEach(b =>
+  b.addEventListener("click", () => setMode(b.dataset.mode)));
+
+$("#undoBtn").addEventListener("click", () => {
+  if (!G || G.solved || !G.undo.length) return;
+  G.cells = G.undo.pop();
+  G.els.forEach((_, i) => paintCell(i));
+  updateClues();
+  save();
+});
+
+let resetArmed = null;
+$("#resetBtn").addEventListener("click", e => {
+  if (!G || G.solved) return;
+  const btn = e.currentTarget;
+  if (!resetArmed) {
+    btn.textContent = "Tap again";
+    resetArmed = setTimeout(() => { btn.textContent = "Reset"; resetArmed = null; }, 2000);
+    return;
+  }
+  clearTimeout(resetArmed); resetArmed = null; btn.textContent = "Reset";
+  G.undo.push(G.cells.slice());
+  G.cells.fill(0);
+  G.els.forEach((_, i) => paintCell(i));
+  updateClues();
+  save();
+});
+
+$("#backBtn").addEventListener("click", () => {
+  stopTimer();
+  save();
+  const t = isTest();
+  G = null;
+  t ? showMaker() : showHome();
+});
+
+$("#replayBtn").addEventListener("click", () => {
+  G.solved = false;
+  G.cells.fill(0);
+  G.elapsed = 0;
+  G.undo = [];
+  save();
+  $("#gameTitle").textContent = `Puzzle ${PUZ.indexOf(G.p) + 1}`;
+  renderBoard();
+  syncSolvedUI();
+  updateTimer();
+  startTimer();
+});
+
+function syncSolvedUI() {
+  $("#controls").classList.toggle("hidden", G.solved);
+  $("#solvedBar").classList.toggle("hidden", !G.solved);
+  if (G.solved) {
+    $("#solvedCaption").textContent = G.p.caption || "";
+  }
+}
+
+/* ---------- Timer ---------- */
+function startTimer() {
+  stopTimer();
+  G.timerId = setInterval(() => {
+    if (document.hidden || !G || G.solved) return;
+    G.elapsed++;
+    updateTimer();
+    if (G.elapsed % 5 === 0) save();
+  }, 1000);
+}
+function stopTimer() { if (G && G.timerId) { clearInterval(G.timerId); G.timerId = null; } }
+function updateTimer() {
+  $("#timer").textContent = G && G.solved && G.best != null ? "★ " + fmtTime(G.best) : fmtTime(G ? G.elapsed : 0);
+}
+
+/* ---------- Win ---------- */
+function win() {
+  G.solved = true;
+  stopTimer();
+  const time = G.elapsed;
+  G.best = G.best == null ? time : Math.min(G.best, time);
+  G.cells = G.p.sol.map(v => (v ? 1 : 0)); // show the intended picture
+  save();
+  $("#board").classList.add("solved");
+  G.els.forEach((_, i) => paintCell(i));
+  $("#gameTitle").textContent = G.p.title;
+  syncSolvedUI();
+  updateTimer();
+
+  setTimeout(() => {
+    $("#winTitle").textContent = G.p.title;
+    $("#winCaption").textContent = G.p.caption || "";
+    $("#winTime").textContent = `Solved in ${fmtTime(time)}` + (G.best < time ? ` · Best ${fmtTime(G.best)}` : "");
+    const next = isTest() ? null : PUZ[PUZ.indexOf(G.p) + 1];
+    $("#winNext").classList.toggle("hidden", !next);
+    $("#winNext").dataset.id = next ? next.id : "";
+    $("#winModal").classList.remove("hidden");
+    animateReveal($("#winCanvas"), G.p, 220);
+  }, 650);
+}
+$("#winNext").addEventListener("click", e => {
+  const id = e.currentTarget.dataset.id;
+  $("#winModal").classList.add("hidden");
+  stopTimer();
+  if (id) openPuzzle(id); else showHome();
+});
+$("#winClose").addEventListener("click", () => {
+  $("#winModal").classList.add("hidden");
+  stopTimer();
+  const t = isTest();
+  G = null;
+  t ? showMaker() : showHome();
+});
+
+/* ---------- Resize ---------- */
+let resizeT = null;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeT);
+  resizeT = setTimeout(() => { if (G) renderBoard(); else if (!$("#maker").classList.contains("hidden")) mkRender(); }, 150);
+});
+
+/* =====================================================================
+   Puzzle maker (only reachable while DEV_UNLOCK_ALL is true, or at #maker)
+   ===================================================================== */
+const SWATCHES = ["#002244","#69be28","#1a1a1a","#8e9299","#dfe6ee","#d62828","#f08aa0","#f28c28",
+  "#f5c518","#e8c27a","#8b5a2b","#2e8b3d","#1f6fd1","#4aa3df","#6a2cc9","#ff2bd6","#22e0ff","#e9b48a"];
+const MK = { W: 15, H: 15, cells: [], color: SWATCHES[0], tool: "paint", undo: [], stroke: null, els: [], amb: new Set() };
+
+function lineSolve(rowClues, colClues, W, H) {
+  // Repeatedly fill in squares that every valid placement agrees on. null = undecided.
+  const g = new Array(W * H).fill(null);
+  const memo = new Map();
+  function places(clue, L) {
+    const key = clue.join(",") + "|" + L;
+    if (memo.has(key)) return memo.get(key);
+    const out = [];
+    const c = clue[0] === 0 ? [] : clue;
+    (function rec(i, pos, acc) {
+      if (i === c.length) { out.push(acc.concat(new Array(L - acc.length).fill(0))); return; }
+      let rest = 0; for (let j = i + 1; j < c.length; j++) rest += c[j] + 1;
+      for (let st = pos; st + c[i] + rest <= L; st++) {
+        let a = acc.concat(new Array(st - acc.length).fill(0), new Array(c[i]).fill(1));
+        if (i < c.length - 1) a.push(0);
+        rec(i + 1, a.length, a);
+      }
+    })(0, 0, []);
+    memo.set(key, out);
+    return out;
+  }
+  let changed = true, guard = 0;
+  while (changed && guard++ < 200) {
+    changed = false;
+    for (let pass = 0; pass < 2; pass++) {
+      const n = pass === 0 ? H : W, L = pass === 0 ? W : H;
+      for (let k = 0; k < n; k++) {
+        const idx = j => pass === 0 ? k * W + j : j * W + k;
+        const cur = []; for (let j = 0; j < L; j++) cur.push(g[idx(j)]);
+        const ok = places(pass === 0 ? rowClues[k] : colClues[k], L)
+          .filter(p => p.every((v, j) => cur[j] === null || cur[j] === v));
+        if (!ok.length) return null;
+        for (let j = 0; j < L; j++) {
+          if (cur[j] !== null) continue;
+          const v = ok[0][j];
+          if (ok.every(p => p[j] === v)) { g[idx(j)] = v; changed = true; }
+        }
+      }
+    }
+  }
+  return g;
+}
+
+function mkFillSelect(sel, val) {
+  sel.innerHTML = "";
+  for (let n = 5; n <= 20; n++) sel.insertAdjacentHTML("beforeend", `<option value="${n}"${n === val ? " selected" : ""}>${n}</option>`);
+}
+function mkInit() {
+  mkFillSelect($("#mkW"), MK.W); mkFillSelect($("#mkH"), MK.H);
+  const ld = $("#mkLoad");
+  PUZ.forEach((p, i) => {
+    const o = document.createElement("option");
+    o.value = p.id; o.textContent = `#${i + 1} ${p.title}`;
+    ld.appendChild(o);
+  });
+  $("#swatches").innerHTML = SWATCHES.map(c => `<button class="sw" data-c="${c}" style="background:${c}" aria-label="${c}"></button>`).join("");
+  $("#swatches").addEventListener("click", e => { const b = e.target.closest(".sw"); if (b) mkSetColor(b.dataset.c); });
+  $("#customColor").addEventListener("input", e => mkSetColor(e.target.value));
+  document.querySelectorAll("#maker .tool").forEach(b => b.addEventListener("click", () => {
+    MK.tool = b.dataset.tool;
+    document.querySelectorAll("#maker .tool").forEach(x => x.classList.toggle("on", x === b));
+  }));
+  $("#mkW").addEventListener("change", () => mkResize(+$("#mkW").value, MK.H));
+  $("#mkH").addEventListener("change", () => mkResize(MK.W, +$("#mkH").value));
+  ld.addEventListener("change", () => mkLoad(ld.value));
+  $("#mkUndo").addEventListener("click", () => { if (MK.undo.length) { MK.cells = MK.undo.pop(); mkRender(); } });
+  let clearArmed = null;
+  $("#mkClear").addEventListener("click", e => {
+    const b = e.currentTarget;
+    if (!clearArmed) { b.textContent = "Tap again"; clearArmed = setTimeout(() => { b.textContent = "Clear"; clearArmed = null; }, 2000); return; }
+    clearTimeout(clearArmed); clearArmed = null; b.textContent = "Clear";
+    MK.undo.push(MK.cells.slice()); MK.cells.fill(null); mkRender();
+  });
+  $("#mkPhoto").addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    const img = $("#mkBg"); img.src = URL.createObjectURL(f); img.classList.remove("hidden");
+    img.style.opacity = $("#mkOpacity").value / 100;
+  });
+  $("#mkOpacity").addEventListener("input", e => { $("#mkBg").style.opacity = e.target.value / 100; });
+  $("#mkNoPhoto").addEventListener("click", () => { const img = $("#mkBg"); img.classList.add("hidden"); img.removeAttribute("src"); });
+  $("#mkTitle").addEventListener("input", mkCode);
+  $("#mkCaption").addEventListener("input", mkCode);
+  $("#mkCopy").addEventListener("click", async e => {
+    const b = e.currentTarget, txt = $("#mkCode").value;
+    try { await navigator.clipboard.writeText(txt); b.textContent = "Copied ✓"; }
+    catch (err) { $("#mkCode").select(); b.textContent = "Selected — press copy"; }
+    setTimeout(() => { b.textContent = "Copy code"; }, 2000);
+  });
+  $("#mkTest").addEventListener("click", () => {
+    const d = mkData();
+    if (!d.grid.some(r => /[^.]/.test(r))) return;
+    openPuzzle(null, prep({ id: "__test", title: d.title || "Test", caption: d.caption, palette: d.palette, grid: d.grid }));
+  });
+  $("#mkBack").addEventListener("click", showHome);
+
+  const grid = $("#mkGrid");
+  grid.addEventListener("pointerdown", e => {
+    const el = e.target.closest(".mc"); if (!el) return;
+    e.preventDefault();
+    const i = +el.dataset.i;
+    if (MK.tool === "pick") { if (MK.cells[i]) mkSetColor(MK.cells[i]); return; }
+    MK.undo.push(MK.cells.slice()); if (MK.undo.length > 150) MK.undo.shift();
+    const val = MK.tool === "erase" || MK.cells[i] === MK.color ? null : MK.color;
+    MK.stroke = val;
+    mkSet(i);
+    try { grid.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  grid.addEventListener("pointermove", e => {
+    if (MK.stroke === undefined || MK.stroke === false) return;
+    const hit = document.elementFromPoint(e.clientX, e.clientY);
+    const el = hit && hit.closest ? hit.closest(".mc") : null;
+    if (el) mkSet(+el.dataset.i);
+  });
+  const end = () => { if (MK.stroke !== false) { MK.stroke = false; mkCheck(); mkCode(); } };
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+  MK.stroke = false;
+  MK.cells = new Array(MK.W * MK.H).fill(null);
+  mkSetColor(MK.color);
+}
+function mkSetColor(c) {
+  MK.color = c.toLowerCase();
+  document.querySelectorAll(".sw").forEach(b => b.classList.toggle("on", b.dataset.c === MK.color));
+  if (MK.tool !== "paint") document.querySelector('#maker .tool[data-tool="paint"]').click();
+}
+function mkSet(i) {
+  if (MK.cells[i] === MK.stroke) return;
+  MK.cells[i] = MK.stroke;
+  MK.els[i].style.background = MK.stroke || "";
+}
+function mkResize(W, H) {
+  const old = MK.cells, oW = MK.W, oH = MK.H;
+  MK.undo.push(old.slice());
+  MK.cells = new Array(W * H).fill(null);
+  for (let r = 0; r < Math.min(H, oH); r++) for (let c = 0; c < Math.min(W, oW); c++) MK.cells[r * W + c] = old[r * oW + c];
+  MK.W = W; MK.H = H;
+  mkRender();
+}
+function mkLoad(id) {
+  const p = PUZ.find(x => x.id === id);
+  MK.undo.push(MK.cells.slice());
+  if (!p) { MK.cells = new Array(MK.W * MK.H).fill(null); $("#mkTitle").value = ""; $("#mkCaption").value = ""; mkRender(); return; }
+  MK.W = p.W; MK.H = p.H;
+  MK.cells = p.colors.map(c => c ? c.toLowerCase() : null);
+  $("#mkW").value = p.W; $("#mkH").value = p.H;
+  $("#mkTitle").value = p.title || ""; $("#mkCaption").value = p.caption || "";
+  mkRender();
+}
+function mkRender() {
+  const grid = $("#mkGrid");
+  const size = clamp(Math.floor((Math.min(window.innerWidth, 760) - 28) / MK.W), 12, 40);
+  grid.style.setProperty("--mc", size + "px");
+  grid.style.gridTemplateColumns = `repeat(${MK.W}, var(--mc))`;
+  grid.innerHTML = "";
+  MK.els = MK.cells.map((c, i) => {
+    const d = document.createElement("div");
+    const col = i % MK.W, row = Math.floor(i / MK.W);
+    d.className = "mc" + (col % 5 === 4 && col !== MK.W - 1 ? " c5" : "") + (row % 5 === 4 && row !== MK.H - 1 ? " r5" : "");
+    d.dataset.i = i;
+    if (c) d.style.background = c;
+    grid.appendChild(d);
+    return d;
+  });
+  mkCheck(); mkCode();
+}
+function mkCheck() {
+  const sol = MK.cells.map(Boolean);
+  const st = $("#mkStatus");
+  MK.els.forEach(e => e.classList.remove("amb"));
+  if (!sol.some(Boolean)) { st.textContent = "Start painting!"; st.className = ""; return; }
+  const rows = [], cols = [];
+  for (let r = 0; r < MK.H; r++) rows.push(runs(sol.slice(r * MK.W, r * MK.W + MK.W)));
+  for (let c = 0; c < MK.W; c++) { const l = []; for (let r = 0; r < MK.H; r++) l.push(sol[r * MK.W + c]); cols.push(runs(l)); }
+  const g = lineSolve(rows, cols, MK.W, MK.H);
+  const unknown = g ? g.reduce((n, v, i) => (v === null ? (MK.els[i].classList.add("amb"), n + 1) : n), 0) : -1;
+  if (unknown === 0) { st.textContent = "✓ Solvable with logic, no guessing needed"; st.className = "ok"; }
+  else { st.textContent = `✗ ${unknown} square${unknown === 1 ? "" : "s"} would need guessing (outlined in red)`; st.className = "bad"; }
+}
+function mkData() {
+  const keys = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  const map = new Map(), palette = {};
+  const grid = [];
+  for (let r = 0; r < MK.H; r++) {
+    let line = "";
+    for (let c = 0; c < MK.W; c++) {
+      const col = MK.cells[r * MK.W + c];
+      if (!col) { line += "."; continue; }
+      if (!map.has(col)) { const k = keys[map.size] || "z"; map.set(col, k); palette[k] = col; }
+      line += map.get(col);
+    }
+    grid.push(line);
+  }
+  return { title: $("#mkTitle").value.trim(), caption: $("#mkCaption").value.trim(), palette, grid };
+}
+function mkCode() {
+  const d = mkData();
+  const id = (d.title || "my-puzzle").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "my-puzzle";
+  const pal = Object.entries(d.palette).map(([k, v]) => `${k}: "${v}"`).join(", ");
+  $("#mkCode").value =
+`  {
+    id: ${JSON.stringify(id)},
+    title: ${JSON.stringify(d.title || "My Puzzle")},
+    caption: ${JSON.stringify(d.caption)},
+    palette: { ${pal} },
+    grid: [
+${d.grid.map(r => `      "${r}",`).join("\n")}
+    ],
+  },`;
+}
+function showMaker() {
+  $("#home").classList.add("hidden");
+  $("#game").classList.add("hidden");
+  $("#maker").classList.remove("hidden");
+  if (location.hash !== "#maker") { try { history.replaceState(null, "", "#maker"); } catch (e) {} }
+  mkRender();
+  window.scrollTo(0, 0);
+}
+mkInit();
+$("#makerLink").addEventListener("click", showMaker);
+window.addEventListener("hashchange", () => { if (location.hash === "#maker") showMaker(); });
+
+renderHome();
+if (location.hash === "#maker") showMaker();
+</script>
+</body>
+</html>
